@@ -1,0 +1,6 @@
+# Workspace data (runtime state, not part of the project)
+workspace/.git/
+workspace/database.sqlite
+workspace/.trash/
+workspace/skills/
+workspace/.gitignore

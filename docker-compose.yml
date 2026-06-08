@@ -1,0 +1,156 @@
+version: '3.8'
+
+services:
+  # Tecnativa Docker Socket Proxy: intercepts Docker API requests and restricts dangerous methods.
+  # By default, we block POST and DELETE requests, meaning the AI can inspect containers but not run, modify, or delete them.
+  # Change POST=1 if you want to allow the AI to start/stop containers (retaining DELETE=0 for deletion restriction).
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: mcp-docker-proxy
+    privileged: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      - CONTAINERS=1
+      - IMAGES=1
+      - NETWORKS=1
+      - VOLUMES=1
+      - INFO=1
+      - SYSTEM=1
+      - POST=0     # Set to 1 to allow starting/stopping containers. Set to 0 for strict read-only.
+      - DELETE=0   # Strict block on deletion of containers, images, volumes, etc.
+    networks:
+      - mcp-network
+    restart: unless-stopped
+
+  # Docker MCP: AI agent tool to manage containers and images.
+  # Uses the docker-proxy to prevent destructive command executions (DELETE commands).
+  docker-mcp:
+    build:
+      context: ./docker-mcp
+    container_name: mcp-docker-service
+    ports:
+      - "45005:45005"
+    environment:
+      - DOCKER_HOST=tcp://docker-proxy:2375
+    depends_on:
+      - docker-proxy
+    networks:
+      - mcp-network
+    restart: unless-stopped
+
+  # Shell MCP: Runs commands in a secure shell, restricted with a whitelist and redirected rm.
+  shell-mcp:
+    build:
+      context: ./shell
+    container_name: mcp-shell-service
+    ports:
+      - "45001:45001"
+    environment:
+      # Whitelist of allowed shell commands to protect the system. Includes rm, rmdir, unlink (which are safe wrapper symlinks).
+      - ALLOW_COMMANDS=ls,cat,pwd,grep,git,npm,node,python,pip,curl,wget,make,tar,zip,unzip,rm,rmdir,unlink
+    volumes:
+      # Map the shared workspace directory for AI agents. Run-time code editing.
+      - ./workspace:/workspace
+    networks:
+      - mcp-network
+    restart: unless-stopped
+
+  # Filesystem MCP: Access to files, with wrapper script filtering out delete_file/delete_directory.
+  filesystem-mcp:
+    build:
+      context: ./filesystem
+    container_name: mcp-filesystem-service
+    ports:
+      - "45006:45006"
+    volumes:
+      # Mount workspace as read-write to allow file creation/editing, but wrapper blocks rm/delete.
+      - ./workspace:/workspace
+    networks:
+      - mcp-network
+    restart: unless-stopped
+
+  # Git MCP: AI agent tool for repository management.
+  git-mcp:
+    build:
+      context: ./git
+    container_name: mcp-git-service
+    ports:
+      - "45003:45003"
+    volumes:
+      - ./workspace:/workspace
+    networks:
+      - mcp-network
+    restart: unless-stopped
+
+  # GitHub MCP: Access to GitHub API, authed via host's gh auth config.
+  github-mcp:
+    build:
+      context: ./github
+    container_name: mcp-github-service
+    ports:
+      - "45004:45004"
+    volumes:
+      # Mount the user's local GitHub CLI configuration directory for automated token discovery.
+      - ~/.config/gh:/root/.config/gh:ro
+    networks:
+      - mcp-network
+    restart: unless-stopped
+
+  # Context7 MCP: Fetches up-to-date documentation and code samples.
+  context7-mcp:
+    build:
+      context: ./context7
+    container_name: mcp-context7-service
+    ports:
+      - "45002:45002"
+    environment:
+      # Get a free API key at context7.com if you want higher rate limits.
+      - CONTEXT7_API_KEY=${CONTEXT7_API_KEY:-}
+    networks:
+      - mcp-network
+    restart: unless-stopped
+
+  # Puppeteer MCP: Browser automation for AI agents (testing UI, taking screenshots)
+  puppeteer-mcp:
+    build:
+      context: ./puppeteer
+    container_name: mcp-puppeteer-service
+    ports:
+      - "45007:45007"
+    volumes:
+      - ./workspace:/workspace
+    networks:
+      - mcp-network
+    restart: unless-stopped
+
+  # SQLite MCP: Database access for agents without breaking the host
+  sqlite-mcp:
+    build:
+      context: ./sqlite
+    container_name: mcp-sqlite-service
+    ports:
+      - "45008:45008"
+    volumes:
+      - ./workspace:/workspace
+    networks:
+      - mcp-network
+    restart: unless-stopped
+
+  # Memory MCP: Long-term knowledge graph for agents
+  memory-mcp:
+    build:
+      context: ./memory
+    container_name: mcp-memory-service
+    ports:
+      - "45009:45009"
+    volumes:
+      - ./workspace:/workspace
+    networks:
+      - mcp-network
+    restart: unless-stopped
+
+networks:
+  mcp-network:
+    name: mcp-network
+    driver: bridge
