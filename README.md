@@ -1,57 +1,65 @@
-# Набор MCP контейнеров для AI агентов (с защитой через Корзину)
+# MCP Container Suite for AI Agents (with Trash-Safe Protection)
 
-Данный проект предоставляет готовую конфигурацию **Docker Compose** для запуска набора серверов MCP (Model Context Protocol). Все сервера упакованы в контейнеры, настроены на работу по протоколу **SSE (Server-Sent Events)** и имеют **автоматическое перемещение удаляемых файлов в Корзину**.
+A ready-to-use **Docker Compose** configuration for running a suite of MCP (Model Context Protocol) servers. All servers are containerized, communicate via **SSE (Server-Sent Events)**, and feature **automatic trash-based file deletion** — AI agents can never permanently delete your files.
 
 ---
 
-## 🛠️ Порты серверов
+## Server Ports
 
-| Порт | Сервер | Описание | Механизм удаления |
+| Port | Server | Description | Safety Mechanism |
 | :--- | :--- | :--- | :--- |
-| **45001** | `shell-mcp` | Выполнение консольных команд | Команды `rm`, `rmdir`, `unlink` перехвачены и безопасно перемещают файлы в `/workspace/.trash/` |
-| **45002** | `context7-mcp` | Получение документации библиотек | Безопасный информационный API |
-| **45003** | `git-mcp` | Управление репозиторием Git | Ограничен только папкой `/workspace` |
-| **45004** | `github-mcp` | Взаимодействие с API GitHub | Авторизация через `gh auth` хоста |
-| **45005** | `docker-mcp` | Управление Docker | Запрещено удаление ресурсов через сокет-прокси (`DELETE=0`) |
-| **45006** | `filesystem-mcp` | Работа с файлами | Инструменты `delete_file` и `delete_directory` перехвачены на лету и перемещают файлы в `/workspace/.trash/` |
-| **45007** | `puppeteer-mcp` | Автоматизация браузера | Идеально для тестирования UI агентами |
-| **45008** | `sqlite-mcp` | База данных SQLite | Локальная БД для работы агентов (`/workspace/database.sqlite`) |
-| **45009** | `memory-mcp` | Долгосрочная память (Knowledge Graph) | Сохранение архитектурных решений между сессиями |
+| **45001** | `shell-mcp` | Shell command execution | `rm`, `rmdir`, `unlink` are replaced with safe wrappers that move files to `/workspace/.trash/` |
+| **45002** | `context7-mcp` | Library documentation lookup | Read-only information API |
+| **45003** | `git-mcp` | Git repository management | Scoped to `/workspace` only |
+| **45004** | `github-mcp` | GitHub API interaction | Authenticated via host's `gh auth` |
+| **45005** | `docker-mcp` | Docker management | Resource deletion blocked via socket-proxy (`DELETE=0`) |
+| **45006** | `filesystem-mcp` | File operations | `delete_file` and `delete_directory` tools are intercepted and move files to `/workspace/.trash/` |
+| **45007** | `puppeteer-mcp` | Browser automation | Ideal for UI testing by agents |
+| **45008** | `sqlite-mcp` | SQLite database | Local DB for agent workflows (`/workspace/database.sqlite`) |
+| **45009** | `memory-mcp` | Long-term memory (Knowledge Graph) | Persists architectural decisions across sessions |
 
 ---
 
-## 🗑️ Как работает безопасное удаление (Корзина)
+## How Trash-Safe Deletion Works
 
-1. **В терминале (`shell-mcp`):**
-   * Системные бинарные файлы `rm`, `rmdir` и `unlink` в контейнере заменены на собственный скрипт-обертку `rm.sh`.
-   * При любой попытке ИИ-агента запустить `rm file.txt` или `rm -rf dir/`, утилита автоматически проигнорирует ключи форматирования и выполнит безопасный перенос файлов в директорию `/workspace/.trash/` с сохранением имени и добавлением временной метки (timestamp) для исключения коллизий.
+1. **Terminal (`shell-mcp`):**
+   - System binaries `rm`, `rmdir`, and `unlink` inside the container are replaced with a custom `rm.sh` wrapper script.
+   - Any attempt by an AI agent to run `rm file.txt` or `rm -rf dir/` is automatically intercepted. The wrapper ignores formatting flags and safely moves files into `/workspace/.trash/` with a timestamp appended to prevent name collisions.
 
-2. **Через инструменты файловой системы (`filesystem-mcp`):**
-   * Скрипт `wrapper.js` перехватывает JSON-RPC запросы `delete_file` и `delete_directory` от ИИ-агента.
-   * Вместо выполнения реального удаления, Node.js-скрипт перемещает файлы в ту же общую папку `/workspace/.trash/` и возвращает ИИ-агенту успешный ответ.
-   * **Авто-бэкап:** При вызове инструмента `write_file` (перезапись файла), оригинальный файл предварительно копируется в `/workspace/.trash/` с временной меткой. Это спасает от случайной порчи кода ИИ-агентом.
+2. **Filesystem tools (`filesystem-mcp`):**
+   - The `wrapper.js` script intercepts `delete_file` and `delete_directory` JSON-RPC requests from the AI agent.
+   - Instead of actual deletion, the Node.js script moves files to the shared `/workspace/.trash/` folder and returns a success response to the AI agent.
+   - **Auto-backup:** When the `write_file` tool is used (file overwrite), the original file is first copied to `/workspace/.trash/` with a timestamp. This protects against accidental code corruption by AI agents.
 
-*Полное безвозвратное удаление файлов со стороны ИИ-агента полностью заблокировано!* Вы всегда можете очистить папку `.trash` самостоятельно на хост-компьютере.
-
----
-
-## 🛡️ Git Hooks (Защита от утечек)
-
-В папке `workspace/.git/hooks/` настроен `pre-commit` хук. Если ИИ-агент (или вы) попытается закоммитить код, содержащий:
-* GitHub Personal Access Tokens (`ghp_...`)
-* AWS Keys (`AKIA...`)
-* Private Keys (`-----BEGIN PRIVATE KEY-----`)
-
-Коммит будет автоматически заблокирован. Это защищает от случайного хардкода секретов в репозиторий.
+*Permanent file deletion by AI agents is fully blocked!* You can always clean the `.trash` folder yourself on the host machine.
 
 ---
 
-## 🚀 Быстрый старт
+## Git Hooks (Leak Protection)
 
-1. Запустите конфигурацию:
+The `workspace/.git/hooks/` directory contains a `pre-commit` hook. If an AI agent (or you) attempts to commit code containing:
+- GitHub Personal Access Tokens (`ghp_...`)
+- AWS Keys (`AKIA...`)
+- Private Keys (`-----BEGIN PRIVATE KEY-----`)
+
+The commit will be automatically blocked. This prevents accidental hardcoding of secrets into the repository.
+
+---
+
+## Quick Start
+
+1. Start the stack:
    ```bash
-   cd /home/maxim/mcp-compose
    docker compose up -d --build
    ```
 
-2. Подключите свои ИИ-клиенты (Claude Desktop, Cursor, Cline) к SSE URL-адресам (например, `http://localhost:45006/sse` для работы с файлами).
+2. Connect your AI clients (Claude Desktop, Cursor, Cline, opencode) to the SSE endpoints (e.g., `http://localhost:45006/sse` for filesystem operations).
+
+---
+
+## OpenCode Integration
+
+This project includes an [opencode](https://opencode.ai) configuration that instructs agents to prefer MCP tools over built-in shell/filesystem tools, ensuring all operations go through the trash-safe pipeline. See `.opencode/opencode.json` and `AGENTS.md`.
+
+---
+*[Русская версия](README.ru.md)*
